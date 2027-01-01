@@ -1,4 +1,4 @@
-var CACHE_NAME = 'ht-shell-v20270102-repplay1';
+var CACHE_NAME = 'ht-shell-v20270102-foldconv1';
 self.addEventListener('install', function(e){
   self.skipWaiting();
   e.waitUntil(
