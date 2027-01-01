@@ -1893,12 +1893,83 @@ function refBoxesHtml(i){
  }
  return '<div class="ref-box">参考：'+esc(i.ref)+'</div>';
 }
+async function playReportStoryFallback(url, cue, text, tok) {
+  const ok = await new Promise(function (resolve) {
+    if (tok !== packToken) { resolve(false); return }
+    const a = new Audio(); a.preload = 'auto';
+    let settled = false, mon = null;
+    const done = function (v) {
+      if (settled) return; settled = true;
+      if (mon) clearInterval(mon);
+      packCancels.delete(cancel);
+      try { a.pause(); a.onended = null; a.onerror = null } catch (e) {}
+      resolve(v);
+    };
+    const cancel = function () { done(false) };
+    packCancels.add(cancel);
+    a.onloadedmetadata = function () {
+      if (tok !== packToken) { done(false); return }
+      try { a.currentTime = cue[0] } catch (e) {}
+      const p = a.play(); if (p && p.catch) p.catch(function () { done(false) });
+      mon = setInterval(function () { if (tok !== packToken || a.currentTime >= cue[1]) done(tok === packToken) }, 80);
+    };
+    a.onerror = function () { done(false) };
+    a.src = url;
+    setTimeout(function () { if (!settled && a.readyState < 1) done(false) }, 15000);
+  });
+  if (ok) return true;
+  if (tok === packToken && text) { try { await speak(text); return true } catch (e) {} }
+  return false;
+}
+async function playReportStory(itemId) {
+  const btn = document.getElementById('repStoryBtn'), st = document.getElementById('repStoryState');
+  if (btn && btn.dataset.playing === '1') {
+    stopSpeech();
+    btn.dataset.playing = '0';
+    btn.textContent = '▶ 播放本篇故事原文';
+    if (st) st.textContent = '已停止播放，可再次点击从头播放';
+    return;
+  }
+  const pk = (typeof AUDIO_PACKS !== 'undefined') ? AUDIO_PACKS[itemId] : null;
+  const cue = pk && pk.cues ? pk.cues['C'] : null;
+  const cItem = (typeof BANK !== 'undefined' && BANK.C) ? BANK.C.find(function (x) { return x.id === itemId }) : null;
+  if (!pk || !cue) { toast('本篇故事音频暂未找到'); return }
+  stopTTS(); stopPackAudio();
+  const tok = packToken;
+  if (btn) { btn.dataset.playing = '1'; btn.textContent = '⏸ 停止播放（故事原文播放中…）' }
+  if (st) st.textContent = '正在播放 ' + (cItem ? cItem.paper + ' 这套题的' : '') + '故事独白原文';
+  let ok = false, usedWeb = false;
+  try {
+    const ctx = getPackWebCtx();
+    const buf = ctx ? await loadPackBuffer(pk.url) : null;
+    if (tok !== packToken) return;
+    if (buf) {
+      usedWeb = true;
+      const off = Math.max(0, cue[0]), dur = Math.max(0.1, Math.min(cue[1], buf.duration) - off);
+      ok = await playBufferRange(buf, off, dur, tok);
+    }
+  } catch (e) { ok = false }
+  if (tok !== packToken) return;
+  if (!ok && !usedWeb) {
+    ok = await playReportStoryFallback(pk.url, cue, cItem ? cItem.text : '', tok);
+  } else if (!ok && tok === packToken && cItem) {
+    // WebAudio 中途异常也走兜底，确保不播其它段
+    ok = await playReportStoryFallback(pk.url, cue, cItem.text, tok);
+  }
+  if (tok === packToken && btn && document.getElementById('repStoryBtn') === btn) {
+    btn.dataset.playing = '0';
+    btn.textContent = '↻ 重新播放本篇故事原文';
+    if (st) st.textContent = ok ? '本篇故事原文播放结束，可点击重播' : '本次播放未完成，请再点一次重试';
+  }
+}
+
 function renderSectionReport(d){
  const s=curSection(),hasNext=run.idx<run.sections.length-1;
- document.getElementById('app').innerHTML='<div class="runner"><div class="runner-body" style="padding-top:28px"><div class="stage-kicker">PART '+s.p+' REPORT</div><div class="stage-title">'+PART_META[s.p].name+' · 评测报告</div><div class="score-hero"><div class="eyebrow">ESTIMATED PRACTICE SCORE</div><div class="score-big">'+d.score.toFixed(1)+'<small> / '+d.max+'</small></div><div class="score-convert">约相当于折算 '+Math.round(d.score/d.max*20)+' / 20（仅供参考）</div></div><div class="card"><h3 style="margin-top:0">维度分析</h3>'+d.dims.map(x=>'<div class="bar-row"><div class="bar-head"><span>'+x.name+'</span><span>'+x.val+'%</span></div><div class="bar-track"><div class="bar-fill" style="width:'+x.val+'%;background:'+(x.val>=75?'var(--teal)':x.val>=50?'var(--gold)':'var(--coral)')+'"></div></div></div>').join('')+'</div><div class="card"><h3 style="margin-top:0">作答逐题诊断</h3>'+d.items.map(i=>'<div class="review-item"><div class="row"><b style="font-size:13px">'+esc(i.prompt)+'</b><span class="tag '+(i.score/i.max>=0.75?'teal':'coral')+'">'+i.score+' / '+i.max+'</span></div><div class="user-box">你的文本：'+esc(i.user||'（空）')+'</div>'+refBoxesHtml(i)+'<p class="mini-note" style="margin:7px 0 0">💡 '+esc(i.tip)+'</p></div>').join('')+'</div><div class="notice">提示：本分数由本地语音识别与文本匹配估算，主要用途是定位漏词、疑问句语序和信息遗漏，不代表正式考试机评成绩。</div></div><div class="runner-bottom"><button class="btn btn-outline" onclick="retryCurrentSection()">重练本节</button><button class="btn btn-primary" onclick="proceedAfterReport()">'+(hasNext?'进入 Part '+run.sections[run.idx+1].p+' →':'查看整体学习总结 →')+'</button></div></div>';
+ const storyBtnHtml = s.p==='C' ? '<div class="card"><button class="btn btn-primary btn-block" id="repStoryBtn" data-playing="0" onclick="playReportStory(\'' + curItem().id + '\')">▶ 播放本篇故事原文</button><div class="mini-note" id="repStoryState" style="margin-top:6px;text-align:center">与下方「独白原文（录音原文）」对应，再次点击可停止</div></div>' : '';
+ document.getElementById('app').innerHTML='<div class="runner"><div class="runner-body" style="padding-top:28px"><div class="stage-kicker">PART '+s.p+' REPORT</div><div class="stage-title">'+PART_META[s.p].name+' · 评测报告</div><div class="score-hero"><div class="eyebrow">ESTIMATED PRACTICE SCORE</div><div class="score-big">'+d.score.toFixed(1)+'<small> / '+d.max+'</small></div><div class="score-convert">约相当于折算 '+Math.round(d.score/d.max*20)+' / 20（仅供参考）</div></div>'+storyBtnHtml+'<div class="card"><h3 style="margin-top:0">维度分析</h3>'+d.dims.map(x=>'<div class="bar-row"><div class="bar-head"><span>'+x.name+'</span><span>'+x.val+'%</span></div><div class="bar-track"><div class="bar-fill" style="width:'+x.val+'%;background:'+(x.val>=75?'var(--teal)':x.val>=50?'var(--gold)':'var(--coral)')+'"></div></div></div>').join('')+'</div><div class="card"><h3 style="margin-top:0">作答逐题诊断</h3>'+d.items.map(i=>'<div class="review-item"><div class="row"><b style="font-size:13px">'+esc(i.prompt)+'</b><span class="tag '+(i.score/i.max>=0.75?'teal':'coral')+'">'+i.score+' / '+i.max+'</span></div><div class="user-box">你的文本：'+esc(i.user||'（空）')+'</div>'+refBoxesHtml(i)+'<p class="mini-note" style="margin:7px 0 0">💡 '+esc(i.tip)+'</p></div>').join('')+'</div><div class="notice">提示：本分数由本地语音识别与文本匹配估算，主要用途是定位漏词、疑问句语序和信息遗漏，不代表正式考试机评成绩。</div></div><div class="runner-bottom"><button class="btn btn-outline" onclick="retryCurrentSection()">重练本节</button><button class="btn btn-primary" onclick="proceedAfterReport()">'+(hasNext?'进入 Part '+run.sections[run.idx+1].p+' →':'查看整体学习总结 →')+'</button></div></div>';
 }
 function retryCurrentSection(){run.results.pop();run.answersB={ask:[],five:[]};run.subIndex=0;enterPartStage('intro')}
-function proceedAfterReport(){run.answersB={ask:[],five:[]};run.subIndex=0;if(run.idx<run.sections.length-1){run.idx++;goStage(()=>enterPartStage('intro'))}else finishRunSummary()}
+function proceedAfterReport(){stopSpeech();run.answersB={ask:[],five:[]};run.subIndex=0;if(run.idx<run.sections.length-1){run.idx++;goStage(()=>enterPartStage('intro'))}else finishRunSummary()}
 function finishRunSummary(){
  const secs=run.results,isFull=run.sections.length===3,full=isFull?60:secs[0].detail.max;
  let raw=secs.reduce((a,r)=>a+r.detail.score,0),folded=Math.round(raw/(full/20)),secsTotal=(Date.now()-run.started)/1000;
