@@ -337,7 +337,7 @@ function bindWrongPress(){
 function closeWrongById(uid){const w=store.wrong.find(x=>x.uid===uid);if(w)w.mastered=!w.mastered;saveStore();renderMain()}
 function renderMe(){
  const s=statSummary(),st=store.settings;
- const sr=!!(window.SpeechRecognition||window.webkitSpeechRecognition),mr=!!window.MediaRecorder,tts=!!window.speechSynthesis;
+ const sr=!!(window.SpeechRecognition||window.webkitSpeechRecognition),mr=!!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && (window.MediaRecorder || window.AudioContext || window.webkitAudioContext)),tts=!!window.speechSynthesis;
  return '<div class="page"><div class="topbar"><div class="brand">我的学习档案</div></div><div class="stats-grid"><div class="stat-box"><b>'+s.avg+'</b><span>平均折算分（满分20）</span></div><div class="stat-box"><b>'+s.best+'</b><span>最高折算分（满分20）</span></div><div class="stat-box"><b>'+s.count+'</b><span>已完成练习</span></div><div class="stat-box"><b>'+s.minutes+'</b><span>累计开口分钟</span></div></div>'+
  '<div class="card"><h3 style="margin:0 0 8px">训练设置</h3><div class="setting-row"><div>示范朗读语速<br><span class="mini-note">当前 '+st.rate.toFixed(2)+' 倍速</span></div><div class="seg">'+[0.8,0.92,1].map(r=>'<button class="'+(Math.abs(st.rate-r)<0.03?'active':'')+'" onclick="setRate('+r+')">'+r+'x</button>').join('')+'</div></div><div class="setting-row"><div>每日练习目标</div><div class="seg">'+[10,15,20].map(g=>'<button class="'+(st.goal===g?'active':'')+'" onclick="setGoal('+g+')">'+g+'套</button>').join('')+'</div></div></div>'+
  '<div class="card"><h3 style="margin:0 0 8px">设备与浏览器能力检测</h3><div class="setting-row"><div>麦克风录音与回放</div><span class="tag '+(mr?'teal':'coral')+'">'+(mr?'支持':'不支持')+'</span></div><div class="setting-row"><div>实时英语语音识别</div><span class="tag '+(sr?'teal':'gold')+'">'+(sr?'支持':'视浏览器而定')+'</span></div><button class="btn btn-teal btn-sm" onclick="testMic()">测试麦克风权限</button></div>'+
@@ -623,6 +623,33 @@ function downsampleTo16k(inBuf, inRate) {
   return out;
 }
 
+function encodeWavFromChunks(chunks, sampleRate) {
+  if (!chunks || !chunks.length) return null;
+  let total = 0;
+  for (let i = 0; i < chunks.length; i++) { if (chunks[i] && chunks[i].length) total += chunks[i].length; }
+  if (total <= 0) return null;
+  const rate = sampleRate || 16000;
+  const buf = new ArrayBuffer(44 + total * 2);
+  const view = new DataView(buf);
+  const writeStr = (off, str) => { for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i)); };
+  writeStr(0, 'RIFF'); view.setUint32(4, 36 + total * 2, true); writeStr(8, 'WAVE');
+  writeStr(12, 'fmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  writeStr(36, 'data'); view.setUint32(40, total * 2, true);
+  let off = 44;
+  for (let c = 0; c < chunks.length; c++) {
+    const arr = chunks[c];
+    if (!arr) continue;
+    for (let i = 0; i < arr.length; i++) {
+      let v = arr[i] || 0;
+      if (v < -1) v = -1; else if (v > 1) v = 1;
+      view.setInt16(off, v < 0 ? Math.round(v * 32768) : Math.round(v * 32767), true);
+      off += 2;
+    }
+  }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
 async function startRecording(maxSec, onTick, onStop) {
   if (rec || recStarting) { toast('正在录音中'); return false }
   recStarting = true;
@@ -631,22 +658,33 @@ async function startRecording(maxSec, onTick, onStop) {
     mode: 'mr', maxSec, onTick, onStop, start: Date.now(),
     finalText: '', partialText: '', recText: '', err: '',
     cancelled: false, closed: false, voskClosed: false,
-    activeTicks: 0, totalTicks: 0, url: '', chunks: []
+    activeTicks: 0, totalTicks: 0, url: '', chunks: [], pcmChunks: [], pcmRate: 16000, audioMode: 'mr'
   };
   const buildAudio = () => {
     if (s.cancelled) return;
-    const valid = (s.chunks || []).filter(b => b && b.size > 0);
-    if (!valid.length) return;
-    let mt = (s.mr && s.mr.mimeType) || '';
-    if (!mt) {
-      const ua = navigator.userAgent || '';
-      const isApple = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && /Safari\//.test(ua) && !/Chrome\//.test(ua)) || (/Safari\//.test(ua) && !/Chrome\//.test(ua));
-      mt = isApple ? 'audio/mp4' : 'audio/webm';
+    if (s.blob && s.blob.size > 0 && s.url) return;
+    const allC = s.chunks || [];
+    const valid = [];
+    for (let i = 0; i < allC.length; i++) { if (allC[i] && allC[i].size > 0) valid.push(allC[i]); }
+    if (valid.length) {
+      let mt = (s.mr && s.mr.mimeType) || '';
+      if (!mt) {
+        const ua = navigator.userAgent || '';
+        const isApple = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && /Safari\//.test(ua) && !/Chrome\//.test(ua)) || (/Safari\//.test(ua) && !/Chrome\//.test(ua));
+        mt = isApple ? 'audio/mp4' : 'audio/webm';
+      }
+      try {
+        const b = new Blob(valid, { type: mt });
+        if (b && b.size > 0) { s.blob = b; s.url = URL.createObjectURL(b); s.audioMode = 'mr'; return; }
+      } catch (e) {}
     }
-    try {
-      const b = new Blob(valid, { type: mt });
-      if (b && b.size > 0) { s.blob = b; if (!s.url) s.url = URL.createObjectURL(b); }
-    } catch (e) {}
+    // PCM WAV fallback: works when MediaRecorder is missing or outputs 0-byte files
+    const wb = encodeWavFromChunks(s.pcmChunks, s.pcmRate || 16000);
+    if (wb && wb.size > 44) {
+      s.blob = wb;
+      if (!s.url) s.url = URL.createObjectURL(wb);
+      s.audioMode = 'wav';
+    }
   };
   const computeResult = () => {
     const dur = Math.max(0.1, ((s.stopAt || Date.now()) - s.start) / 1000);
@@ -696,6 +734,7 @@ async function startRecording(maxSec, onTick, onStop) {
     if (rec === s) rec = null;
     recStarting = false;
     const res = computeResult();
+    s.pcmChunks = [];
     s.lastRes = res;
     s.doneEmitted = true;
     if (!s.cancelled && s.onStop) s.onStop(res);
@@ -736,11 +775,14 @@ async function startRecording(maxSec, onTick, onStop) {
         silent.connect(ctx.destination);
         s.ctx = ctx; s.proc = proc; s.silentGain = silent;
         proc.onaudioprocess = ev => {
-          if (s.closed || s.voskClosed || !s.voskRec) return;
+          if (s.closed || s.stopping) return;
+          let pcm16 = null;
           try {
-            const pcm16 = downsampleTo16k(ev.inputBuffer.getChannelData(0), ctx.sampleRate);
-            s.voskRec.acceptWaveformFloat(pcm16, 16000);
+            pcm16 = downsampleTo16k(ev.inputBuffer.getChannelData(0), ctx.sampleRate);
+            if (pcm16 && pcm16.length) s.pcmChunks.push(new Float32Array(pcm16));
           } catch (err) {}
+          if (s.voskClosed || !s.voskRec || !pcm16) return;
+          try { s.voskRec.acceptWaveformFloat(pcm16, 16000); } catch (err2) {}
         };
       }
     } catch (e) {}
@@ -1653,7 +1695,7 @@ renderMain();
     var timer = setTimeout(function () { ctrl.abort(); }, 42000);
     try {
       var mime = d.blob.type || 'audio/webm';
-      var ext = (mime.indexOf('mp4') >= 0 || mime.indexOf('m4a') >= 0) ? 'mp4' : 'webm';
+      var ext = mime.indexOf('wav') >= 0 ? 'wav' : (mime.indexOf('mp4') >= 0 || mime.indexOf('m4a') >= 0 ? 'mp4' : (mime.indexOf('mpeg') >= 0 || mime.indexOf('mp3') >= 0 ? 'mp3' : 'webm'));
       var fname = 'speech.' + ext;
       var up = new FormData();
       up.append('files', d.blob, fname);
@@ -1720,7 +1762,7 @@ renderMain();
       }
       async function callModel(modelName, timeoutMs) {
         var fd = new FormData();
-        var ext = (d.blob.type && d.blob.type.indexOf('mp4') >= 0) ? 'mp4' : 'webm';
+        var bmt = d.blob.type || ''; var ext = bmt.indexOf('wav') >= 0 ? 'wav' : (bmt.indexOf('mp4') >= 0 || bmt.indexOf('m4a') >= 0 ? 'mp4' : (bmt.indexOf('mpeg') >= 0 || bmt.indexOf('mp3') >= 0 ? 'mp3' : 'webm'));
         fd.append('file', d.blob, 'speech.' + ext);
         fd.append('model', modelName);
         var ctrl = new AbortController();
