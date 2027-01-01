@@ -140,8 +140,21 @@ audio{width:100%;height:38px}
 video{max-width:100%;display:block;background:#0e1826}
 svg.icon{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 </style>
+<style id="htAuthLockStyle">
+html.ht-locked,body.ht-locked{overflow:hidden!important;}
+body.ht-locked #app,body.ht-locked #bottomNav,body.ht-locked .bottom-nav,body.ht-locked .runner-bottom{display:none!important;visibility:hidden!important;pointer-events:none!important;}
+#htGate{position:fixed!important;top:0!important;left:0!important;right:0!important;bottom:0!important;width:100%!important;height:100%!important;min-height:100vh!important;min-height:100dvh!important;z-index:2147482000!important;background:linear-gradient(160deg,#0f172a,#1e3a8a)!important;display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:20px;margin:0;overflow-y:auto;-webkit-overflow-scrolling:touch;}
+#htGate .ht-card{margin:auto;flex-shrink:0;box-sizing:border-box;background:#fff;border-radius:20px;padding:28px 24px;width:100%;max-width:380px;box-shadow:0 20px 60px rgba(0,0,0,.35);color:#0f172a;}
+.ht-modal{position:fixed;top:0;left:0;right:0;bottom:0;}
+</style>
 </head>
-<body>
+<body class="ht-locked">
+<div id="htGate" style="position:fixed;top:0;left:0;right:0;bottom:0;width:100%;height:100%;z-index:2147482000;background:linear-gradient(160deg,#0f172a,#1e3a8a);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;margin:0;">
+  <div style="background:#fff;border-radius:20px;padding:28px 24px;width:100%;max-width:380px;text-align:center;color:#0f172a;box-sizing:border-box;box-shadow:0 20px 60px rgba(0,0,0,.35);">
+    <div style="font-size:26px;font-weight:800;margin-bottom:6px;">好听ai英语</div>
+    <div style="color:#475569;font-size:14px;padding:10px 0;">正在核验登录状态…</div>
+  </div>
+</div>
 <div class="phone" id="app"></div>
 <div class="bottom-nav" id="bottomNav"></div>
 <div id="modalRoot"></div>
@@ -996,8 +1009,8 @@ const PART_META={A:{name:'模仿朗读',full:20,cls:'pb-a',desc:'准确度 · �
 
 /* ================= 路由与页面 ================= */
 let currentView='main';
-function navTab(tab){store.tab=tab;saveStore();location.hash='#/'+tab;if(currentView!=='main'){exitRunner(true)}renderMain()}
-window.addEventListener('hashchange',()=>{if(currentView!=='main')return;const t=location.hash.replace('#/','');if(['home','library','wrong','me'].includes(t)){store.tab=t;renderMain()}});
+function navTab(tab){if(window.htIsAuthed && !window.htIsAuthed()){if(window.htForceLogin)window.htForceLogin();return;}store.tab=tab;saveStore();location.hash='#/'+tab;if(currentView!=='main'){exitRunner(true)}renderMain()}
+window.addEventListener('hashchange',()=>{if(window.htIsAuthed && !window.htIsAuthed()){if(window.htForceLogin)window.htForceLogin();return;}if(currentView!=='main')return;const t=location.hash.replace('#/','');if(['home','library','wrong','me'].includes(t)){store.tab=t;renderMain()}});
 function renderNav(){
  const nav=document.getElementById('bottomNav');
  if(currentView!=='main'){nav.classList.add('hidden');return}
@@ -1572,6 +1585,7 @@ function laterTimeout(fn, ms) {
   timers.add(id); return id;
 }
 function startRun(mode, part, id) {
+  if(window.htIsAuthed && !window.htIsAuthed()){ if(window.htForceLogin)window.htForceLogin(); return; }
   closeModal(); stopSpeech(); clearTimers(); stopRecording(true);
   let sections = [];
   if (mode === 'mock' || mode === 'paper') {
@@ -1611,6 +1625,7 @@ function startCountdown(sec, label, onDone) {
 }
 
 function enterPartStage(stage, extra) {
+  if(window.htIsAuthed && !window.htIsAuthed()){ if(window.htForceLogin)window.htForceLogin(); return; }
   if (!run) return;
   if (stage === 'a_rec' || stage === 'b_ask_rec' || stage === 'b_five_rec' || stage === 'c_rec') { try { warmCueAudio() } catch (e) {} }
   clearTimers(); stopSpeech(); stopRecording(true);
@@ -2573,8 +2588,8 @@ renderMain();
 
   function injectStyle(){
     const css = `
-      #htGate{position:fixed;inset:0;z-index:99999;background:linear-gradient(160deg,#0f172a,#1e3a8a);display:flex;align-items:center;justify-content:center;padding:20px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;}
-      .ht-card{background:#fff;border-radius:20px;padding:28px 24px;width:100%;max-width:380px;box-shadow:0 20px 60px rgba(0,0,0,.35);box-sizing:border-box;color:#0f172a;}
+      #htGate{position:fixed;top:0;left:0;right:0;bottom:0;width:100%;height:100%;min-height:100vh;z-index:2147482000;background:linear-gradient(160deg,#0f172a,#1e3a8a);display:flex;align-items:center;justify-content:center;padding:20px;margin:0;box-sizing:border-box;overflow-y:auto;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;}
+      .ht-card{background:#fff;border-radius:20px;padding:28px 24px;width:100%;max-width:380px;box-shadow:0 20px 60px rgba(0,0,0,.35);box-sizing:border-box;color:#0f172a;margin:auto;flex-shrink:0;}
       .ht-logo{font-size:26px;font-weight:800;text-align:center;margin-bottom:6px;}
       .ht-sub{text-align:center;color:#64748b;font-size:13px;margin-bottom:24px;}
       .ht-label{font-size:13px;font-weight:600;color:#334155;margin:12px 0 6px;display:block;}
@@ -2588,7 +2603,7 @@ renderMain();
       .ht-btn.warn{background:#fef2f2;color:#dc2626;font-size:12px;padding:6px 10px;width:auto;border-radius:8px;}
       .ht-err{color:#dc2626;font-size:13px;margin-top:10px;min-height:18px;text-align:center;line-height:1.45;}
       .ht-foot{text-align:center;font-size:12px;color:#94a3b8;margin-top:18px;line-height:1.6;}
-      .ht-modal{position:fixed;inset:0;z-index:100001;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:12px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;}
+      .ht-modal{position:fixed;top:0;left:0;right:0;bottom:0;z-index:100001;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:12px;font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;}
       .ht-box{background:#f8fafc;border-radius:18px;width:100%;max-width:660px;max-height:90vh;display:flex;flex-direction:column;color:#0f172a;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,.3);}
       .ht-head{display:flex;align-items:center;justify-content:space-between;padding:15px 18px;background:#fff;border-bottom:1px solid #e2e8f0;font-weight:700;font-size:16px;}
       .ht-body{padding:16px;overflow-y:auto;flex:1;}
@@ -2606,32 +2621,39 @@ renderMain();
     const st=document.createElement('style'); st.textContent=css; document.head.appendChild(st);
   }
 
+  function lsGet(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
   function showGate(){
-    if(window.__htShowMainCleanup){
-      try{ window.__htShowMainCleanup(); }catch(e){}
-    }
+    try{ if(window.__htShowMainCleanup) window.__htShowMainCleanup(); }catch(e){}
+    try{ document.body.classList.add('ht-locked'); document.documentElement.classList.add('ht-locked'); }catch(e){}
     let g=document.getElementById('htGate');
     if(!g){ g=document.createElement('div'); g.id='htGate'; document.body.appendChild(g); }
-    g.style.display='flex';
+    g.style.cssText='position:fixed;top:0;left:0;right:0;bottom:0;width:100%;height:100%;min-height:100vh;z-index:2147482000;background:linear-gradient(160deg,#0f172a,#1e3a8a);display:flex;align-items:center;justify-content:center;padding:20px;margin:0;box-sizing:border-box;overflow-y:auto;';
     document.body.style.overflow='hidden';
+    try{ document.documentElement.style.overflow='hidden'; }catch(e){}
   }
   function hideGate(){
     const g=document.getElementById('htGate');
     if(g) g.style.display='none';
+    document.body.classList.remove('ht-locked');
+    try{ document.documentElement.classList.remove('ht-locked'); }catch(e){}
     document.body.style.overflow='';
+    try{ document.documentElement.style.overflow=''; }catch(e){}
     startPeriodicCheck();
     ensureAvatarButtons();
+    try{ if(typeof renderNav==='function') renderNav(); }catch(e){}
   }
+  window.htIsAuthed=function(){ return !!(ME && ME.token); };
+  window.htForceLogin=function(msg){ ME=null; try{ closeAllModals(); }catch(e){} renderLogin(msg||'请先登录账号后再练习'); };
 
   function renderLogin(msg, prefillUser){
     showGate();
-    const keep = localStorage.getItem(LS_KEEP)!=='0';
+    const keep = lsGet(LS_KEEP)!=='0';
     document.getElementById('htGate').innerHTML = `
       <div class="ht-card">
         <div class="ht-logo">好听ai英语</div>
         <div class="ht-sub">广东高考英语听说真题训练</div>
         <label class="ht-label">登录账号</label>
-        <input id="htLU" class="ht-in" autocomplete="username" placeholder="输入管理员给你的账号" value="${esc(prefillUser||localStorage.getItem('ht_sb_lastu')||'')}">
+        <input id="htLU" class="ht-in" autocomplete="username" placeholder="输入管理员给你的账号" value="${esc(prefillUser||lsGet('ht_sb_lastu')||'')}">
         <label class="ht-label">登录密码</label>
         <input id="htLP" class="ht-in" type="password" autocomplete="current-password" placeholder="输入密码">
         <label class="ht-keep"><input type="checkbox" id="htLK" ${keep?'checked':''}> 保持登录状态（下次打开免登录）</label>
@@ -2685,17 +2707,8 @@ renderMain();
         clearSession(); renderLogin((d&&d.msg)||'请重新登录');
       }
     }).catch(function(){
-      // 网络不可达：若有14天内的本地登录缓存，允许离线进入练习（联网后周期核验会再次校验封禁状态）
-      try{
-        const c=JSON.parse(localStorage.getItem(LS_CACHE)||'null');
-        if(c && (Date.now()-c.ts) < 14*86400000){
-          ME={token:saved.token, username:c.username, role:c.role, offline:true};
-          hideGate();
-          toast('当前网络未连通服务器，已凭本机登录缓存进入（联网后自动复核）');
-          return;
-        }
-      }catch(e){}
-      clearSession(); renderLogin('网络连接超时，请检查网络后重试登录');
+      // 不再因网络超时静默放行进入练习，必须重新通过登录验证
+      renderLogin('连接服务器超时，请检查网络后输入账号密码点「登录」重试');
     });
   }
 
@@ -2710,7 +2723,7 @@ renderMain();
         clearSession(); ME=null; closeAllModals();
         renderLogin((d&&d.msg)||'登录状态已失效，请重新登录'); return false;
       }
-      if(ME.offline){ ME.offline=false; ME.role=d.role; saveSession(ME.token, localStorage.getItem(LS_KEEP)!=='0', ME); }
+      if(ME.offline){ ME.offline=false; ME.role=d.role; saveSession(ME.token, lsGet(LS_KEEP)!=='0', ME); }
       return true;
     }).catch(function(){ return false; });
   };
@@ -2970,8 +2983,14 @@ renderMain();
     requestAnimationFrame(function(){ moScheduled=false; ensureAvatarButtons(); });
   });
   window.htOpenHub=openHub;
-  window.addEventListener('DOMContentLoaded', function(){ mo.observe(document.body,{childList:true,subtree:true}); ensureAvatarButtons(); bootAuth(); });
-  if(document.readyState!=='loading'){ /* fallback handled if already loaded */ }
+  function startAuthOnce(){
+    if(window.__htAuthBooted) return;
+    window.__htAuthBooted=true;
+    try{ mo.observe(document.body,{childList:true,subtree:true}); }catch(e){}
+    try{ bootAuth(); }catch(e){ renderLogin('登录初始化遇到问题，请刷新页面重试'); }
+  }
+  if(document.readyState==='loading') window.addEventListener('DOMContentLoaded', startAuthOnce);
+  else startAuthOnce();
 })();
 
 </script>
