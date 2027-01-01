@@ -1,4 +1,4 @@
-var CACHE_NAME = 'ht-shell-v20270101-partc4';
+var CACHE_NAME = 'ht-shell-v20270101-partc5';
 self.addEventListener('install', function(e){
   self.skipWaiting();
   e.waitUntil(
