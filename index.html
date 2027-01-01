@@ -1740,7 +1740,7 @@ function submitC(){
    if(r.capped)langTip+=' 因情节覆盖不足，语言分已按内容上限折算，复述故事需优先讲对情节。';
    tip=covTip+langTip;
  }
- const detail={score:r.score,max:24,dims,items:[{prompt:item.title+' · 参考复述',ref:item.ref,user,score:r.score,max:24,tip:tip}],userSummary:user};
+ const detail={score:r.score,max:24,dims,items:[{prompt:item.title+' · 故事复述',ref:item.ref,orig:item.text,user,score:r.score,max:24,tip:tip}],userSummary:user};
  cov.missed.slice(0,3).forEach(m=>addWrong('C',item.id,item.title+' · 情节线索「'+m+'」',item.ref,user,false));
  completeSection(detail);
 }
@@ -1754,9 +1754,15 @@ function completeSection(detail){
  if(run.sections.length===1)store.history.unshift({title:curItem().paper+' · Part '+p+' '+PART_META[p].name,raw:detail.score,full:detail.max,folded:Math.round(detail.score/detail.max*20),seconds:(Date.now()-run.started)/1000,date:todayStr()});saveStore();
  renderSectionReport(detail);
 }
+function refBoxesHtml(i){
+ if(i.orig){
+  return '<div class="ref-box"><b style="font-size:12px">独白原文（录音原文）</b><div style="margin-top:4px">'+esc(i.orig)+'</div></div><div class="ref-box"><b style="font-size:12px">参考复述（简洁版）</b><div style="margin-top:4px">'+esc(i.ref)+'</div></div>';
+ }
+ return '<div class="ref-box">参考：'+esc(i.ref)+'</div>';
+}
 function renderSectionReport(d){
  const s=curSection(),hasNext=run.idx<run.sections.length-1;
- document.getElementById('app').innerHTML='<div class="runner"><div class="runner-body" style="padding-top:28px"><div class="stage-kicker">PART '+s.p+' REPORT</div><div class="stage-title">'+PART_META[s.p].name+' · 评测报告</div><div class="score-hero"><div class="eyebrow">ESTIMATED PRACTICE SCORE</div><div class="score-big">'+d.score.toFixed(1)+'<small> / '+d.max+'</small></div><div class="score-convert">约相当于折算 '+Math.round(d.score/d.max*20)+' / 20（仅供参考）</div></div><div class="card"><h3 style="margin-top:0">维度分析</h3>'+d.dims.map(x=>'<div class="bar-row"><div class="bar-head"><span>'+x.name+'</span><span>'+x.val+'%</span></div><div class="bar-track"><div class="bar-fill" style="width:'+x.val+'%;background:'+(x.val>=75?'var(--teal)':x.val>=50?'var(--gold)':'var(--coral)')+'"></div></div></div>').join('')+'</div><div class="card"><h3 style="margin-top:0">作答逐题诊断</h3>'+d.items.map(i=>'<div class="review-item"><div class="row"><b style="font-size:13px">'+esc(i.prompt)+'</b><span class="tag '+(i.score/i.max>=0.75?'teal':'coral')+'">'+i.score+' / '+i.max+'</span></div><div class="user-box">你的文本：'+esc(i.user||'（空）')+'</div><div class="ref-box">参考：'+esc(i.ref)+'</div><p class="mini-note" style="margin:7px 0 0">💡 '+esc(i.tip)+'</p></div>').join('')+'</div><div class="notice">提示：本分数由本地语音识别与文本匹配估算，主要用途是定位漏词、疑问句语序和信息遗漏，不代表正式考试机评成绩。</div></div><div class="runner-bottom"><button class="btn btn-outline" onclick="retryCurrentSection()">重练本节</button><button class="btn btn-primary" onclick="proceedAfterReport()">'+(hasNext?'进入 Part '+run.sections[run.idx+1].p+' →':'查看整体学习总结 →')+'</button></div></div>';
+ document.getElementById('app').innerHTML='<div class="runner"><div class="runner-body" style="padding-top:28px"><div class="stage-kicker">PART '+s.p+' REPORT</div><div class="stage-title">'+PART_META[s.p].name+' · 评测报告</div><div class="score-hero"><div class="eyebrow">ESTIMATED PRACTICE SCORE</div><div class="score-big">'+d.score.toFixed(1)+'<small> / '+d.max+'</small></div><div class="score-convert">约相当于折算 '+Math.round(d.score/d.max*20)+' / 20（仅供参考）</div></div><div class="card"><h3 style="margin-top:0">维度分析</h3>'+d.dims.map(x=>'<div class="bar-row"><div class="bar-head"><span>'+x.name+'</span><span>'+x.val+'%</span></div><div class="bar-track"><div class="bar-fill" style="width:'+x.val+'%;background:'+(x.val>=75?'var(--teal)':x.val>=50?'var(--gold)':'var(--coral)')+'"></div></div></div>').join('')+'</div><div class="card"><h3 style="margin-top:0">作答逐题诊断</h3>'+d.items.map(i=>'<div class="review-item"><div class="row"><b style="font-size:13px">'+esc(i.prompt)+'</b><span class="tag '+(i.score/i.max>=0.75?'teal':'coral')+'">'+i.score+' / '+i.max+'</span></div><div class="user-box">你的文本：'+esc(i.user||'（空）')+'</div>'+refBoxesHtml(i)+'<p class="mini-note" style="margin:7px 0 0">💡 '+esc(i.tip)+'</p></div>').join('')+'</div><div class="notice">提示：本分数由本地语音识别与文本匹配估算，主要用途是定位漏词、疑问句语序和信息遗漏，不代表正式考试机评成绩。</div></div><div class="runner-bottom"><button class="btn btn-outline" onclick="retryCurrentSection()">重练本节</button><button class="btn btn-primary" onclick="proceedAfterReport()">'+(hasNext?'进入 Part '+run.sections[run.idx+1].p+' →':'查看整体学习总结 →')+'</button></div></div>';
 }
 function retryCurrentSection(){run.results.pop();run.answersB={ask:[],five:[]};run.subIndex=0;enterPartStage('intro')}
 function proceedAfterReport(){run.answersB={ask:[],five:[]};run.subIndex=0;if(run.idx<run.sections.length-1){run.idx++;goStage(()=>enterPartStage('intro'))}else finishRunSummary()}
