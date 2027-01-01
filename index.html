@@ -8,7 +8,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="好听AI英语">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
-<title>好听AI英语</title><meta name="robots" content="noindex,nofollow">
+<title>好听AI英语</title>
+<meta name="robots" content="noindex,nofollow">
 <style>
 :root{--ink:#17283f;--ink2:#263b58;--coral:#ef5b43;--coral-soft:#fff0ec;--teal:#158a86;--teal-soft:#e8f6f4;--gold:#d98a16;--gold-soft:#fff6e3;--bg:#f4f6fa;--card:#ffffff;--text:#18243a;--muted:#758096;--line:#e9edf3;--green:#2aa876;--red:#dc4c4c;--shadow:0 8px 28px rgba(23,40,63,.07);--radius:20px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -998,7 +999,7 @@ function scoreQuestion(user,isQuestion,q){
  if(isQuestion){const first=words[0]||'';const starters=['what','how','why','when','where','who','which','do','does','did','is','are','can','could','would','will','have','has'];
   if(!t||t.length<4)lang=0;else if(!starters.includes(first)){lang=0.5;notes.push('句首未使用疑问词或助动词，注意「疑问词/助动词 + 主语 + 谓语」语序')}
   if(words.includes('did')||words.includes('does')){if(words.some(w=>['went','went','bought','made','played'].includes(w))){lang=Math.min(lang,0.5);notes.push('助动词后注意使用动词原形')}}
- }else{lang=t?1:0;if(words.length<3){lang=0.5;notes.push('回答偏短，建议补充关键信息形成完整意群')}}
+ }else{if(!t||words.length===0){lang=0;notes.push('未作答或未识别到有效回答，本题计0分')}else{lang=1;if(words.length<3){lang=0.5;notes.push('回答偏短，建议补充关键信息形成完整意群')}}}
  const info=cov>=0.85?1:cov>=0.45?0.5:0;const raw=Math.round((lang+info)*2)/2;return {score:Math.min(2,raw),lang,info,cov,missed:keyCoverage(t,q.keys).missed,notes};
 }
 function renderPassageCompare(ref,user){const al=alignWords(ref,user),u=normWords(user);let pos=0;return u.map((w,i)=>{const ri=normWords(ref).map(stem);const expected=ri[i];const ok=ri.slice(Math.max(0,pos-3),Math.min(ri.length,pos+8)).includes(stem(w));if(ok)pos=Math.max(pos,ri.slice(Math.max(0,pos-3),Math.min(ri.length,pos+8)).indexOf(stem(w))+Math.max(0,pos-3)+1);return '<span class="'+(ok?'':'miss')+'" style="'+(ok?'':'color:#c43c2b;background:#ffe8e3;border-radius:4px;padding:0 2px')+'">'+esc(w)+'</span>'}).join(' ')}
@@ -1676,15 +1677,22 @@ function playMachineAnswerDirect(text){toast('正在进入机答页，请点击�
 function finishFiveRec(){openReviewForCurrent()}
 function submitFive(){
  const item=curItem(),q=item.five[run.subIndex],user=currentUserText(),r=scoreQuestion(user,false,q);
- if(!user&&!confirm('没有识别到回答内容，按当前结果提交吗？'))return;
+ if(!user&&!confirm('没有识别到回答内容，按0分提交吗？'))return;
  run.answersB=run.answersB||{ask:[],five:[]};run.answersB.five.push({user,score:r.score,lang:r.lang,info:r.info,missed:r.missed,ref:q.ref,prompt:q.q,keys:q.keys});
  if(run.subIndex<4){run.subIndex++;goStage(()=>enterPartStage('b_five_q'))}else{finishPartB()}
+}
+function partBItemTip(x){
+ if(!x.user) return '未作答或未识别到有效回答，本题计0分。';
+ if(x.score>=2) return '信息与句型完整。';
+ let base = (x.missed&&x.missed.length) ? ('建议补充关键信息：'+x.missed.join('、')) : '';
+ if(x.notes&&x.notes.length) base += (base?'；':'')+x.notes[0];
+ return base || '注意句型语序与信息完整性。';
 }
 function finishPartB(){
  const item=curItem(),a=run.answersB.ask,f=run.answersB.five,all=[...a,...f];
  const raw=all.reduce((s,x)=>s+x.score,0),langAvg=all.reduce((s,x)=>s+x.lang,0)/8,infoAvg=all.reduce((s,x)=>s+x.info,0)/8;
  const dims=[{name:'语言维度（疑问句/表达）',val:Math.round(langAvg*100)},{name:'信息维度（关键点传达）',val:Math.round(infoAvg*100)},{name:'作答完成度',val:Math.round(all.filter(x=>x.user.trim()).length/8*100)}];
- const items=all.map(x=>({prompt:x.prompt,ref:x.ref,user:x.user,score:x.score,max:2,tip:x.score>=2?'信息与句型完整。':(x.missed&&x.missed.length?'建议补充关键信息：'+x.missed.join('、')+(x.notes&&x.notes.length?'；'+x.notes[0]:''):(x.notes&&x.notes[0])||'注意句型语序与信息完整性。')}));
+ const items=all.map(x=>({prompt:x.prompt,ref:x.ref,user:x.user,score:x.score,max:2,tip:partBItemTip(x)}));
  const detail={score:Math.round(raw*10)/10,max:16,dims,items,userSummary:all.map(x=>x.user).join(' | ')};completeSection(detail);
 }
 function finishCRec(){openReviewForCurrent()}
