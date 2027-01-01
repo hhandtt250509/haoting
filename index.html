@@ -633,17 +633,54 @@ async function startRecording(maxSec, onTick, onStop) {
     cancelled: false, closed: false, voskClosed: false,
     activeTicks: 0, totalTicks: 0, url: '', chunks: []
   };
+  const buildAudio = () => {
+    if (s.cancelled) return;
+    const valid = (s.chunks || []).filter(b => b && b.size > 0);
+    if (!valid.length) return;
+    let mt = (s.mr && s.mr.mimeType) || '';
+    if (!mt) {
+      const ua = navigator.userAgent || '';
+      const isApple = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && /Safari\//.test(ua) && !/Chrome\//.test(ua)) || (/Safari\//.test(ua) && !/Chrome\//.test(ua));
+      mt = isApple ? 'audio/mp4' : 'audio/webm';
+    }
+    try {
+      const b = new Blob(valid, { type: mt });
+      if (b && b.size > 0) { s.blob = b; if (!s.url) s.url = URL.createObjectURL(b); }
+    } catch (e) {}
+  };
   const computeResult = () => {
-    const dur = Math.max(0.1, (Date.now() - s.start) / 1000);
+    const dur = Math.max(0.1, ((s.stopAt || Date.now()) - s.start) / 1000);
     const taLive = document.getElementById('liveTranscript');
     let txt = '';
     if (taLive && taLive.dataset && taLive.dataset.dirty === '1') txt = (taLive.value || '').trim();
     else txt = (s.recText || (taLive ? taLive.value : '') || '').trim();
     const active = s.totalTicks ? Math.min(1, s.activeTicks / s.totalTicks) : (txt ? 0.7 : 0.3);
-    let blob = s.blob || null; if (!blob && s.chunks && s.chunks.length) { try { blob = new Blob(s.chunks, { type: (s.mr && s.mr.mimeType) || 'audio/webm' }); } catch (e) {} } return { url: s.url, blob: blob, text: s.cancelled ? '' : txt, duration: dur, active, native: false, err: s.err || '' };
+    buildAudio();
+    return { url: s.url || '', blob: s.blob || null, text: s.cancelled ? '' : txt, duration: dur, active, native: false, err: s.err || '' };
+  };
+  const tryLateHeal = () => {
+    if (s.cancelled || s.cloudHealed) return;
+    if (s.lastRes && s.lastRes.url) { s.cloudHealed = true; return; }
+    buildAudio();
+    if (!s.url || !s.blob) return;
+    s.cloudHealed = true;
+    if (run && run.recData && s.lastRes && run.recData === s.lastRes) {
+      run.recData.url = s.url;
+      run.recData.blob = s.blob;
+      const tip = document.getElementById('htNoAudioTip');
+      if (tip) {
+        const audio = document.createElement('audio');
+        audio.controls = true; audio.src = s.url;
+        tip.parentNode.replaceChild(audio, tip);
+      }
+      if (window.htStartCloudASR && !document.getElementById('asrBar')) {
+        window.htStartCloudASR({ url: s.url, blob: s.blob, duration: s.lastRes.duration }, run.reviewText || s.lastRes.text || '');
+      }
+    }
   };
   s.finishNow = function () {
-    if (s.closed) return null;
+    if (s.doneEmitted) return s.lastRes || null;
+    if (s.mr && s.mr.state !== 'inactive' && !s.stopping) { try { s.mr.stop() } catch (e) {} }
     s.closed = true;
     s.voskClosed = true;
     if (s.timerId) clearInterval(s.timerId);
@@ -659,6 +696,8 @@ async function startRecording(maxSec, onTick, onStop) {
     if (rec === s) rec = null;
     recStarting = false;
     const res = computeResult();
+    s.lastRes = res;
+    s.doneEmitted = true;
     if (!s.cancelled && s.onStop) s.onStop(res);
     return res;
   };
@@ -673,7 +712,10 @@ async function startRecording(maxSec, onTick, onStop) {
     }
     s.stream = stream;
     if (window.MediaRecorder) {
-      const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
+      const __ua0 = navigator.userAgent || '';
+      s.__apple = /iPhone|iPad|iPod/i.test(__ua0) || (/Macintosh/i.test(__ua0) && /Safari\//.test(__ua0) && !/Chrome\//.test(__ua0)) || (/Safari\//.test(__ua0) && !/Chrome\//.test(__ua0));
+      const __cands = s.__apple ? ['audio/mp4', 'audio/mp4;codecs=mp4a.40.2', 'audio/webm'] : ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+      const mime = __cands.find(m => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) || '';
       try { s.mr = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined) } catch (e) { try { s.mr = new MediaRecorder(stream) } catch (e2) {} }
     }
     let ctx = null, analyser = null;
@@ -721,7 +763,7 @@ async function startRecording(maxSec, onTick, onStop) {
 
     rec = s; recStarting = false;
     s.timerId = setInterval(() => {
-      if (s.closed) return;
+      if (s.closed || s.stopping) return;
       let lvl = 0;
       if (analyser) {
         const arr = new Uint8Array(analyser.fftSize); analyser.getByteTimeDomainData(arr);
@@ -736,13 +778,13 @@ async function startRecording(maxSec, onTick, onStop) {
     }, 100);
     s.limitId = setTimeout(() => { if (rec === s) stopRecording(false) }, (maxSec + 0.4) * 1000);
     if (s.mr) {
-      s.mr.ondataavailable = e => { if (e.data && e.data.size) s.chunks.push(e.data) };
-      s.mr.onstop = () => {
-        if (s.closed) return;
-        if (!s.cancelled && s.chunks.length) { try { s.blob = new Blob(s.chunks, { type: s.mr.mimeType || 'audio/webm' }); s.url = URL.createObjectURL(s.blob); } catch (e) {} }
-        s.finishNow();
+      s.mr.ondataavailable = e => {
+        if (e && e.data && e.data.size) s.chunks.push(e.data);
+        if (s.doneEmitted) tryLateHeal();
       };
-      try { var __ua = navigator.userAgent || ''; var __wholeClip = /iPhone|iPad|iPod/i.test(__ua) || (/Macintosh/i.test(__ua) && /Safari\//.test(__ua) && !/Chrome\//.test(__ua)); if (__wholeClip) s.mr.start(); else s.mr.start(250); } catch (e) { try { s.mr.start(); } catch (e2) {} }
+      s.mr.onstop = () => { if (!s.stopAt) s.stopAt = Date.now(); s.finishNow(); };
+      s.mr.onerror = () => { if (!s.doneEmitted && s.chunks.length) s.finishNow(); };
+      try { if (s.__apple) s.mr.start(); else s.mr.start(250); } catch (e) { try { s.mr.start(); } catch (e2) {} }
     }
     return true;
   } catch (e) {
@@ -754,9 +796,15 @@ async function startRecording(maxSec, onTick, onStop) {
 function stopRecording(cancelled) {
   if (!rec) return;
   const s = rec;
-  if (cancelled) s.cancelled = true;
+  if (s.doneEmitted) return;
+  if (cancelled) { s.cancelled = true; s.finishNow(); return; }
+  if (s.stopping) return;
+  s.stopping = true;
+  if (!s.stopAt) s.stopAt = Date.now();
+  const stEl = document.getElementById('recStatus');
+  if (stEl) stEl.textContent = '正在保存录音，请稍候…';
   if (s.mr && s.mr.state !== 'inactive') {
-    s.guardId = setTimeout(() => s.finishNow(), 2200);
+    s.guardId = setTimeout(() => s.finishNow(), 8000);
     try { s.mr.stop() } catch (e) { s.finishNow() }
   } else s.finishNow();
 }
@@ -1406,7 +1454,7 @@ function openReviewForCurrent() {
 function renderReview(cfg) {
   const d = run.recData || { url: '', text: '', duration: 0 };
   const txt = run.reviewText || d.text || '';
-  const audioPart = d.url ? '<div class="mini-note">你的录音（时长 ' + Number(d.duration || 0).toFixed(1) + ' 秒）</div><audio controls src="' + d.url + '"></audio>' : '<div class="notice warn">本次未生成音频回放文件，不影响下方文本评分与提交。</div>';
+  const audioPart = d.url ? '<div class="mini-note">你的录音（时长 ' + Number(d.duration || 0).toFixed(1) + ' 秒）</div><audio controls src="' + d.url + '"></audio>' : '<div class="notice warn" id="htNoAudioTip">本次未生成音频回放文件，不影响下方文本评分与提交。</div>';
   const tip = txt ? '已识别到英文文本，请核对错字（特别是数字、疑问词和名词）后提交评分。' : '未自动识别出文字：点下方「输入法语音输入」按钮或点输入框，用手机键盘上的麦克风图标说英语转文字，再点提交评分。';
   const html = `<div class="card">${audioPart}<label style="display:block;font-weight:700;font-size:13px;margin-top:10px">你的英文文本（可修改校正）</label><textarea id="reviewText" style="margin-top:8px" placeholder="在这里输入或用键盘语音输入你的英文作答…">${esc(txt)}</textarea><div class="notice" style="margin-top:10px">${esc(tip)}</div><button class="btn btn-soft btn-sm" style="margin-top:6px" onclick="focusReviewInput()">🎤 点此调出键盘，用语音输入说英语</button></div><details class="card card-flat" style="margin-top:10px"><summary style="font-weight:700">查看参考表达（提交前慎看）</summary><div class="ref-box" style="margin-top:10px">${esc(cfg.ref)}</div></details>`;
   runnerShell('REVIEW · 核对作答', cfg.title, cfg.sub, html, '<button class="btn btn-soft" onclick="retryCurrentRec()">重新录一次</button><button class="btn btn-primary" onclick="' + cfg.onSubmit + '()">提交并查看评测</button>', 85);
