@@ -2247,11 +2247,10 @@ renderMain();
 </script>
 
 <script>
-/* HT_MULTI_ASR_V152 */
+/* HT_CLOUD_ASR_QWEN_V1 */
 (function(){
   'use strict';
-  var HF = 'https://hf-audio-whisper-large-v3.hf.space';
-  var LABELS = { hf: 'Whisper 大模型', cloud: '云端专属识别', local: '本地识别' };
+  var LABELS = { cloud: '云端专属识别', local: '本地识别' };
 
   function cleanTxt(s) {
     return String(s == null ? '' : s).replace(/<\|[^|]+\|>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -2278,7 +2277,7 @@ renderMain();
   window.htRenderSrcBar = function () {
     var row = document.getElementById('asrSwitchRow');
     if (!row || !run) return;
-    var order = run.srcOrder || ['local'];
+    var order = (run.srcOrder || ['local']).filter(function (k) { return k !== 'hf'; });
     var avail = order.filter(function (k) { return !!(run.srcTexts && run.srcTexts[k]); });
     if (avail.indexOf('local') < 0) avail.push('local');
     if (!avail.length) return;
@@ -2286,13 +2285,14 @@ renderMain();
     row.style.display = 'flex';
     row.innerHTML = avail.map(function (k) {
       var cls = k === active ? 'btn btn-primary' : 'btn btn-outline';
-      var nm = { hf: '🚀 Whisper 大模型', cloud: '☁️ 云端专属识别', local: '📱 本地识别对照' }[k] || LABELS[k];
+      var nm = { cloud: '☁️ 云端专属识别', local: '📱 本地识别对照' }[k] || LABELS[k] || k;
       return '<button type="button" class="' + cls + '" style="flex:1;padding:8px;font-size:12px;min-width:104px" onclick="htSwitchReviewSrc(\'' + k + '\')">' + nm + '</button>';
     }).join('');
   };
 
   window.htSwitchReviewSrc = function (which) {
     if (!run) return;
+    if (which === 'hf') which = run.srcTexts && run.srcTexts.cloud ? 'cloud' : 'local';
     var src = run.srcTexts || {};
     var t = src[which] != null ? src[which] : (which === 'cloud' ? (run.cloudText || '') : (run.localText || ''));
     run.reviewText = t;
@@ -2321,96 +2321,34 @@ renderMain();
     run.srcTexts.local = localTxt;
     run.srcTexts[key] = txt;
     if (key === 'cloud') run.cloudText = txt;
-    run.srcOrder = run.srcOrder || ['local'];
+    run.srcOrder = (run.srcOrder || ['local']).filter(function (k) { return k !== 'hf'; });
     if (run.srcOrder.indexOf(key) < 0) run.srcOrder.unshift(key);
-    var curTa = document.getElementById('reviewText'); var edited = (curTa && curTa.dataset.userEdited === '1') || (ta && ta.dataset.userEdited === '1');
+    var curTa = document.getElementById('reviewText');
+    var edited = (curTa && curTa.dataset.userEdited === '1') || (ta && ta.dataset.userEdited === '1');
     if (!edited && !run.__cloudAutoPicked) {
       run.__cloudAutoPicked = true;
       window.htSwitchReviewSrc(key);
       var simMsg = localTxt && wordsOf(localTxt).length >= 3 ? ('，与本地一致度 ' + simRatio(txt, localTxt) + '%') : '';
-      setStatus('✅ 已自动采用' + label + '（' + wordsOf(txt).length + ' 词' + simMsg + '）。可点按钮切换对照，手动改过的字不会被覆盖。', '#166534');
+      setStatus('✅ 已自动采用' + label + '（' + wordsOf(txt).length + ' 词' + simMsg + '）。可点下方按钮切换对照，手动改过的字不会被覆盖。', '#166534');
     } else {
       window.htRenderSrcBar();
       if (edited) {
-        setStatus('✅ 已收到多路识别结果；检测到您手动修改过文本，未覆盖您的修改（可点按钮对照）。', '#166534');
+        setStatus('✅ 已收到云端识别结果；检测到您手动修改过文本，未覆盖您的修改（可点下方按钮对照切换）。', '#166534');
       } else {
         var cur = run.activeSrc || 'local';
-        setStatus('✅ 已收到' + label + '。当前显示「' + LABELS[cur] + '」结果，可点下方按钮切换对比。', '#166534');
+        setStatus('✅ 已收到' + label + '。当前显示「' + (LABELS[cur] || '本地识别') + '」结果，可点下方按钮切换对比。', '#166534');
       }
     }
     window.htRenderSrcBar();
   }
 
-  async function runHfTask(d, myRun, ta, localTxt, seq) {
-    function alive(){ return run === myRun && myRun.__asrSeq === seq; }
-    var ctrl = new AbortController();
-    var timer = setTimeout(function () { ctrl.abort(); }, 42000);
-    try {
-      var mime = d.blob.type || 'audio/webm';
-      var ext = mime.indexOf('wav') >= 0 ? 'wav' : (mime.indexOf('mp4') >= 0 || mime.indexOf('m4a') >= 0 ? 'mp4' : (mime.indexOf('mpeg') >= 0 || mime.indexOf('mp3') >= 0 ? 'mp3' : 'webm'));
-      var fname = 'speech.' + ext;
-      var up = new FormData();
-      up.append('files', d.blob, fname);
-      var r1 = await fetch(HF + '/gradio_api/upload', { method: 'POST', body: up, signal: ctrl.signal });
-      if (!r1.ok) throw new Error('upload http ' + r1.status);
-      var uj = await r1.json();
-      var sp = Array.isArray(uj) ? uj[0] : uj;
-      if (typeof sp !== 'string' || !sp) throw new Error('upload path bad');
-      var fdObj = { path: sp, orig_name: fname, size: d.blob.size, mime_type: mime, meta: { _type: 'gradio.FileData' } };
-      var r2 = await fetch(HF + '/gradio_api/call/transcribe_1', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ data: [fdObj, 'transcribe'] }), signal: ctrl.signal
-      });
-      if (!r2.ok) throw new Error('call http ' + r2.status);
-      var eid = (await r2.json()).event_id;
-      if (!eid) throw new Error('no event_id');
-      var r3 = await fetch(HF + '/gradio_api/call/transcribe_1/' + eid, { signal: ctrl.signal });
-      if (!r3.ok) throw new Error('sse http ' + r3.status);
-      var reader = r3.body.getReader(), dec = new TextDecoder('utf-8'), buf = '', evName = '', doneTxt = '';
-      while (true) {
-        var chunk = await reader.read();
-        if (chunk.done) break;
-        buf += dec.decode(chunk.value, { stream: true });
-        var idx;
-        while ((idx = buf.indexOf('\n')) >= 0) {
-          var line = buf.slice(0, idx).replace(/\r$/, '');
-          buf = buf.slice(idx + 1);
-          if (line.indexOf('event:') === 0) evName = line.slice(6).trim();
-          else if (line.indexOf('data:') === 0) {
-            var raw = line.slice(5).trim();
-            if (evName === 'error') throw new Error('pool_busy');
-            if (evName === 'complete' && raw && raw !== 'null') {
-              var arr = JSON.parse(raw);
-              var v = Array.isArray(arr) ? arr[0] : arr;
-              if (v && typeof v === 'object' && v.text) v = v.text;
-              doneTxt = cleanTxt(v);
-            }
-          }
-        }
-        if (doneTxt) { try { await reader.cancel(); } catch (e2) {} break; }
-      }
-      if (!alive()) return;
-      if (saneEnglish(doneTxt)) {
-        addSubNote('Whisper 大模型已返回');
-        offerCloud('hf', doneTxt, 'Whisper large-v3 大模型', myRun, ta, localTxt, seq);
-      } else {
-        addSubNote('Whisper 未返回有效英文');
-      }
-    } catch (e) {
-      if (!alive()) return;
-      addSubNote('Whisper 公共池本次未命中（正常，已保留本地/其他通道）');
-    } finally {
-      clearTimeout(timer);
-    }
-  }
-
   async function runSfTask(d, myRun, ta, localTxt, seq) {
     function alive(){ return run === myRun && myRun.__asrSeq === seq; }
     try {
-      if (!window.htSbRpc || !window.htGetMyToken) { addSubNote('未登录，专属云端通道关闭'); return; }
+      if (!window.htSbRpc || !window.htGetMyToken) { addSubNote('未登录，云端识别关闭，本次使用本地识别'); return; }
       var cfg = await window.htSbRpc('ht_get_asr_cfg', { p_token: window.htGetMyToken() }, 15000);
       if (!alive()) return;
-      if (!cfg || !cfg.ok || !cfg.sf_key) { addSubNote('未配置专属云端 Key'); return; }
+      if (!cfg || !cfg.ok || !cfg.sf_key) { addSubNote('未配置云端 Key，本次使用本地识别'); return; }
       function stripEmoji(t) {
         return String(t || '').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE00}-\u{FE0F}]/gu, '').replace(/\s+/g, ' ').trim();
       }
@@ -2432,34 +2370,46 @@ renderMain();
         var txt = cleanTxt(stripEmoji(j.text || ''));
         return { ok: saneEnglish(txt), status: 200, txt: txt };
       }
-      addSubNote('专属云端 Qwen3 识别中');
-      var primary = await callModel('Qwen/Qwen3-ASR-1.7B', 20000);
+      addSubNote('云端 Qwen3 识别中');
+      var primary;
+      try {
+        primary = await callModel('Qwen/Qwen3-ASR-1.7B', 20000);
+      } catch (e1) {
+        if (!alive()) return;
+        primary = { ok: false, status: 0, netErr: true };
+      }
       if (!alive()) return;
       if (primary.ok) {
-        addSubNote('专属云端已返回（Qwen3-ASR 高精度）');
+        addSubNote('云端已返回（Qwen3-ASR 高精度）');
         offerCloud('cloud', primary.txt, '专属云端 Qwen3-ASR', myRun, ta, localTxt, seq);
         return;
       }
       if (primary.status === 401 || primary.status === 403) {
-        addSubNote('专属 Key 无效或未实名(' + primary.status + ')');
+        addSubNote('专属 Key 无效或未实名(' + primary.status + ')，本次保留本地识别');
         return;
       }
-      addSubNote('已自动切换免费备用模型识别中');
-      var backup = await callModel('FunAudioLLM/SenseVoiceSmall', 38000);
+      addSubNote('主模型未命中，已自动切换免费备用模型识别中');
+      var backup;
+      try {
+        backup = await callModel('FunAudioLLM/SenseVoiceSmall', 38000);
+      } catch (e2) {
+        if (!alive()) return;
+        backup = { ok: false, status: 0 };
+      }
       if (!alive()) return;
       if (backup.ok) {
-        addSubNote('专属云端已返回（免费备用模型）');
+        addSubNote('云端已返回（免费备用模型兜底）');
         offerCloud('cloud', backup.txt, '专属云端免费备用模型', myRun, ta, localTxt, seq);
       } else if (backup.status === 402 || primary.status === 402) {
         addSubNote('云端账号余额不足(402)，本次用本地识别，充值后自动恢复');
       } else if (backup.status === 429 || primary.status === 429) {
-        addSubNote('专属云端触发每分钟限流(429)，稍后自动恢复');
+        addSubNote('云端触发每分钟限流(429)，本次保留本地识别，稍后重试可恢复');
       } else {
-        addSubNote('专属云端本次未返回有效英文，已保留本地识别');
+        addSubNote('云端本次未返回有效英文，已保留本地识别');
       }
     } catch (e) {
       if (!alive()) return;
-      addSubNote('专属云端请求超时或网络中断');
+      addSubNote('云端请求超时或网络中断，本次保留本地识别');
     }
   }
 
@@ -2474,10 +2424,11 @@ renderMain();
     run.activeSrc = 'local';
     run.__cloudAutoPicked = false;
     run.localText = localTxt || '';
+    run.cloudText = '';
     var bar = document.createElement('div');
     bar.id = 'asrBar';
     bar.style.cssText = 'background:#f0f7ff;border:1px solid #bfdbfe;border-radius:10px;padding:10px 12px;font-size:12px;color:#1e3a8a;margin-top:8px;line-height:1.55;';
-    bar.innerHTML = '<div id="asrStatus">🔍 本地识别已出结果；正在后台请求 Whisper 大模型精修识别（不卡页面，可先检查文字）…</div>' +
+    bar.innerHTML = '<div id="asrStatus">🔍 已显示本地识别草稿；正在后台请求云端 Qwen3 精修识别（几秒后自动替换，不卡页面，可先检查文字）…</div>' +
       '<div id="asrSub" style="font-size:11px;color:#64748b;margin-top:4px"></div>' +
       '<div id="asrSwitchRow" style="display:none;gap:6px;margin-top:8px;flex-wrap:wrap"></div>';
     var anchor=(ta.previousElementSibling && ta.previousElementSibling.tagName==='LABEL')?ta.previousElementSibling:ta; ta.parentNode.insertBefore(bar, anchor);
@@ -2486,7 +2437,6 @@ renderMain();
     var myRun = run;
     var seq = (run.__asrSeq || 0) + 1; run.__asrSeq = seq;
     if (d.blob.size > 0) {
-      runHfTask(d, myRun, ta, localTxt || '', seq);
       runSfTask(d, myRun, ta, localTxt || '', seq);
     }
   };
