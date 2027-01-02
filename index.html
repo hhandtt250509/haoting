@@ -1274,7 +1274,7 @@ function enterPartStage(stage, extra) {
   if (stage === 'intro') {
     const flowA = '<p>① 看考场原视频听第 1 遍（带原声），抓语音语调<br>② 60 秒对照屏幕原文自主练习朗读<br>③ 看原视频听第 2 遍（跟读模仿）<br>④ 听提示音「滴」声后，看着无声考场原视频的字幕与画面同步朗读并录音（屏幕不显示文字稿）</p>';
     const flowB = '<p>① 初始对话播放 1 遍（高清音频，边听边速记）<br>② 「三问」：中文提示准备 <b>10 秒</b>，提示音后开口提问（10 秒内），每个机答播放 2 遍<br>③ 「五答」（机问人答）：只听机器提问录音，<b>全程不出问题字幕</b>；问题播完后 10 秒准备再作答</p>';
-    const flowC = '<p>① 看故事梗概和关键词速记准备 10 秒<br>② 对照梗概和关键词听故事独白 2 遍（高清音频）<br>③ 提示音后用自己的话复述故事（上限 120 秒，按剩余秒数平稳倒计时）</p>';
+    const flowC = '<p>① 看故事梗概和关键词速记准备 10 秒<br>② 对照梗概和关键词听故事独白 2 遍（高清音频）<br>③ 两遍听完后进入 60 秒复述准备（可提前开始）<br>④ 提示音后用自己的话复述故事（上限 120 秒，按剩余秒数平稳倒计时）</p>';
     runnerShell('EXAM FLOW · ' + PART_META[p].name, 'Part ' + p + ' · ' + PART_META[p].name, PART_META[p].desc,
       '<div class="card"><h3 style="margin-top:0">本节流程</h3>' + (p === 'A' ? flowA : p === 'B' ? flowB : flowC) + '<div class="notice">🎧 请允许麦克风权限。B/C 播放均使用考场原声音频（不依赖手机本地语音合成）。录音识别以云端 Qwen3-ASR 为主、异常时自动切换备用识别，本地识别仅作预填与断网兜底；识别文字不准确时可在核对页直接修改后再评分。</div></div>',
       '<button class="btn btn-dark btn-block" onclick="enterPartStage(\'' + (p === 'A' ? 'a_l1' : p === 'B' ? 'b_dialogue' : 'c_prep') + '\')">开始 Part ' + p + '</button>');
@@ -1330,8 +1330,11 @@ function enterPartStage(stage, extra) {
     runnerShell('PREPARATION · 10 秒听前准备', '看故事梗概和关键词，速记要点', '倒计时 10 秒，结束后自动播放故事独白（连续两遍）。屏幕会保留梗概和关键词方便对照。', '<div style="background:#fdeceb;border-radius:12px;padding:10px 14px;margin-bottom:10px;display:flex;align-items:center;justify-content:space-between;font-weight:700;color:#a63a2b"><span>⏱ 听前准备倒计时</span><span style="font-size:26px;line-height:1"><b id="timerNum">10</b><small style="font-size:13px"> 秒</small></span></div><div class="card card-flat" style="padding:12px">' + partCHintHtml(item) + '<label style="font-weight:700;font-size:13px">我的速记（可边听边改）</label><textarea id="cPrepNotes" style="margin-top:6px;min-height:66px" placeholder="快速记下关键词…" oninput="run.notes=this.value">' + esc(run.notes || '') + '</textarea></div>', '<button class="btn btn-primary btn-block" onclick="enterPartStage(\'c_listen\')">立即播放故事独白（跳过倒计时）→</button><button class="btn btn-outline btn-block" style="margin-top:8px" onclick="enterPartStage(\'c_prep\')">↻ 再准备 10 秒</button>', 50);
     startCountdown(10, '', () => enterPartStage('c_listen'));
   } else if (stage === 'c_listen') {
-    runnerShell('STORY RETELLING · 听独白', '听故事两遍，搭好情节主线', '对照上方故事梗概与关键词，第一遍抓主线，第二遍补时间、数字和结果细节。', '<div class="card card-flat" style="padding:12px">' + partCHintHtml(item) + '<button class="btn btn-dark btn-block" id="storyBtn" onclick="playStoryTwice()">▶ 播放故事原文（连续 2 遍）</button><div id="storyState" class="notice" style="margin-top:10px">独白音频播放两遍（高清发音），建议用笔记框架记起因→转折→结果。</div><textarea placeholder="写下你的故事提纲" oninput="run.notes=this.value">' + esc(run.notes || '') + '</textarea><label class="mini-note"><input type="checkbox" onchange="document.getElementById(\'storyTextBox\').classList.toggle(\'hidden\',!this.checked)"> 训练辅助：显示独白原文（正式考试只有声音）</label><div id="storyTextBox" class="passage hidden" style="font-size:15px;margin-top:10px">' + esc(item.text) + '</div></div>', '<button class="btn btn-primary btn-block" onclick="enterPartStage(\'c_rec\')">听完了，开始正式复述录音（120 秒内）→</button>', 25);
+    runnerShell('STORY RETELLING · 听独白', '听故事两遍，搭好情节主线', '对照上方故事梗概与关键词，第一遍抓主线，第二遍补时间、数字和结果细节。', '<div class="card card-flat" style="padding:12px">' + partCHintHtml(item) + '<button class="btn btn-dark btn-block" id="storyBtn" onclick="playStoryTwice()">▶ 播放故事原文（连续 2 遍）</button><div id="storyState" class="notice" style="margin-top:10px">独白音频播放两遍（高清发音），建议用笔记框架记起因→转折→结果。</div><textarea placeholder="写下你的故事提纲" oninput="run.notes=this.value">' + esc(run.notes || '') + '</textarea><label class="mini-note"><input type="checkbox" onchange="document.getElementById(\'storyTextBox\').classList.toggle(\'hidden\',!this.checked)"> 训练辅助：显示独白原文（正式考试只有声音）</label><div id="storyTextBox" class="passage hidden" style="font-size:15px;margin-top:10px">' + esc(item.text) + '</div></div>', '<button class="btn btn-primary btn-block" onclick="enterPartStage(\'c_after\')">听完了，进入 60 秒准备 →</button>', 25);
     laterTimeout(() => { if (run && run.stage === 'c_listen' && !storyPlayingFlag) playStoryTwice() }, 450);
+  } else if (stage === 'c_after') {
+    runnerShell('STORY RETELLING · 60 秒准备', '组织思路，准备复述故事', '两遍独白已听完。结合故事梗概、关键词和自己的速记想好起因—经过—结果；倒计时结束后自动进入提示音与录音。', '<div class="timer-circle" id="timerRing"><div class="timer-inner"><b id="timerNum">60</b><span>准备秒数</span></div></div><div style="margin:12px 0">' + partCHintHtml(item) + '</div><label style="font-weight:700;font-size:13px">速记补充（复述时不显示）</label><textarea placeholder="可快速记下关键句" oninput="run.notes=this.value">' + esc(run.notes || '') + '</textarea>', '<button class="btn btn-soft" onclick="enterPartStage(\'c_listen\')">重听故事两遍</button><button class="btn btn-primary" onclick="enterPartStage(\'c_rec\')">立即开始复述录音 →</button>', 38);
+    startCountdown(60, '', () => enterPartStage('c_rec'));
   } else if (stage === 'c_rec') {
     renderRecordScreen({ title: '故事复述正式作答（剩余最多 120 秒）', desc: '用自己的话连贯复述故事；下方会实时显示识别文字，卡壳时用简单句接下去。', maxSec: 120, onDone: 'finishCRec', kind: 'c' });
   } else if (stage === 'reviewC') {
@@ -1640,6 +1643,7 @@ async function playStoryTwice() {
   } catch (e) {}
   if (myOwner !== storyPlayOwner) return;
   storyPlayingFlag = false;
+  if (run && run.stage === 'c_listen' && myOwner === storyPlayOwner) { enterPartStage('c_after'); return; }
   const b2 = document.getElementById('storyBtn');
   if (b2) { b2.disabled = false; b2.textContent = '↻ 重新连续播放 2 遍故事' }
   const st2 = document.getElementById('storyState');
