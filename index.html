@@ -1892,6 +1892,7 @@ function submitA(){
  const aScore=acc*8,fScore=flu*6,cScore=comp*6,total=Math.round((aScore+fScore+cScore)*10)/10;
  const dims=[{name:'准确度（模拟）',val:Math.round(acc*100)},{name:'流畅度（模拟）',val:Math.round(flu*100)},{name:'完整度（模拟）',val:Math.round(comp*100)}];
  const detail={score:total,max:20,dims,items:[{prompt:'模仿朗读 · '+item.title,ref:item.text,user,score:total,max:20,tip:total>=17?'语流与词序覆盖不错，继续保持意群停顿。':comp<0.65?'漏读或识别缺词较多：留意长句结尾，口误后不要整句回读。':'部分词语序偏离原文，重点回听重音与连读。'}],userSummary:user};
+ if(!user){detail.score=0;detail.dims.forEach(function(x){x.val=0});detail.items[0].score=0;detail.items[0].tip='未识别到朗读内容，本次按 0 分计。';}
  completeSection(detail);
 }
 function finishAskRec(){openReviewForCurrent()}
